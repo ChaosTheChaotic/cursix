@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_DIR="${BUILD_DIR:-$SRC_DIR/build}"
+GEN=""
+CLEAN=false
+CMAKE_EXTRA_ARGS=()
+
+show_help() {
+	cat <<EOH
+Configure cursix
+
+Usage: ./configure [OPTIONS] [-- CMAKE_OPTIONS]
+
+  -h, --help            this help
+  -b, --build-dir DIR   build directory (default: ./build)
+  -c, --clean           remove the build directory first
+  -g, --generator GEN   CMake generator (default: Ninja if available)
+  --no-ninja            use Unix Makefiles
+
+CMake options: -DCMAKE_BUILD_TYPE=Release|Debug -DBUILD_TESTING=ON|OFF
+               -DUSE_LTO=ON|OFF -DUSE_CCACHE=ON|OFF -DWERROR=ON|OFF
+EOH
+}
+
+command -v cmake >/dev/null || {
+	echo "Error: cmake is not installed." >&2; exit 1
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		-h | --help)
+			show_help; exit 0
+			;;
+		-b | --build-dir)
+			[[ $# -ge 2 && -n "$2" ]] || {
+				echo "Error: $1 requires an argument" >&2; exit 1
+			}
+			BUILD_DIR="$2"; shift 2
+			;;
+		-c | --clean)
+			CLEAN=true; shift
+			;;
+		-g | --generator)
+			[[ $# -ge 2 && -n "$2" ]] || {
+				echo "Error: $1 requires an argument" >&2; exit 1
+			}
+			GEN="$2"; shift 2
+			;;
+		--no-ninja)
+			GEN="Unix Makefiles"; shift
+			;;
+		--)
+			shift
+			CMAKE_EXTRA_ARGS+=("$@"); break
+			;;
+		-D*)
+			CMAKE_EXTRA_ARGS+=("$1"); shift
+			;;
+		*)
+			echo "Unknown option: $1" >&2
+			show_help >&2; exit 1
+			;;
+	esac
+done
+
+if [[ "$CLEAN" == true ]]; then
+	case "$BUILD_DIR" in
+		"" | "/" | "$HOME" | "$SRC_DIR")
+			echo "Refusing to clean '$BUILD_DIR'" >&2; exit 1
+			;;
+		*)
+			echo "Cleaning $BUILD_DIR"
+			rm -rf -- "$BUILD_DIR"
+			;;
+	esac
+fi
+
+[[ -z "$GEN" ]] && command -v ninja >/dev/null && GEN="Ninja"
+
+CMAKE_CMD=(cmake -S "$SRC_DIR" -B "$BUILD_DIR")
+[[ -n "$GEN" ]] && CMAKE_CMD+=(-G "$GEN")
+((${#CMAKE_EXTRA_ARGS[@]})) && CMAKE_CMD+=("${CMAKE_EXTRA_ARGS[@]}")
+
+echo "=== Configuring cursix ==="
+echo "Build dir: $BUILD_DIR"
+echo "Generator: ${GEN:-default}"
+"${CMAKE_CMD[@]}"
+echo "Now: cmake --build '$BUILD_DIR' && ctest --test-dir '$BUILD_DIR' --output-on-failure"

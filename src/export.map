@@ -1,0 +1,10 @@
+{
+  global:
+    read;
+    __read_chk;
+    ioctl;
+    close;
+    cursix_version;
+  local:
+    *;
+};

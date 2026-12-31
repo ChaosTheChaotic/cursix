@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Just put this in front of any application e.g:
+# cursix-run --touchpad-speed -0.6 -- <bin>
+set -euo pipefail
+
+LIB="@CMAKE_INSTALL_FULL_LIBDIR@/libcursix.so"
+VERSION="@PROJECT_VERSION@"
+PRINT=false
+
+usage() {
+	cat <<EOF
+cursix $VERSION — evdev adaptation layer for apps that read input directly
+
+Usage: cursix-run [options] -- COMMAND [args...]
+
+  --speed V             gain for all pointer classes (-1..1)
+  --mouse-speed V       gain for real mice       (default 0 = untouched)
+  --touchpad-speed V    gain for touchpads
+  --scroll MODE         auto|synth|off
+  --deadzone MM         clickpad roll dead zone (default 2.0)
+  --devices SPEC        only reshape these (all|touchpad|name:…|path:…|eventN)
+  --ignore SPEC         never touch these
+  --no-vt               disable Ctrl+Alt+Fn VT switching
+  --no-touchpad         disable MT->REL synthesis
+  --debug / --verbose   log device classification / per-frame decisions
+  --off                 preload nothing (A/B testing)
+  --print               show the resulting environment, do not exec
+  -h, --help
+
+Any CURSIX_* variable already in the environment is respected; flags win.
+EOF
+}
+
+OFF=false
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		-h | --help)
+			usage; exit 0
+			;;
+		--speed)
+			export CURSIX_SPEED="$2"; shift 2
+			;;
+		--mouse-speed)
+			export CURSIX_MOUSE_SPEED="$2"; shift 2
+			;;
+		--touchpad-speed)
+			export CURSIX_TOUCHPAD_SPEED="$2"; shift 2
+			;;
+		--scroll)
+			export CURSIX_SCROLL_MODE="$2"; shift 2
+			;;
+		--deadzone)
+			export CURSIX_CLICK_DEADZONE_MM="$2"; shift 2
+			;;
+		--devices)
+			export CURSIX_DEVICES="$2"; shift 2
+			;;
+		--ignore)
+			export CURSIX_IGNORE="$2"; shift 2
+			;;
+		--no-vt)
+			export CURSIX_VT=0; shift
+			;;
+		--no-touchpad)
+			export CURSIX_TOUCHPAD=0; shift
+			;;
+		--debug)
+			export CURSIX_DEBUG=1; shift
+			;;
+		--verbose)
+			export CURSIX_VERBOSE=1; shift
+			;;
+		--off)
+			OFF=true; shift
+			;;
+		--print)
+			PRINT=true; shift
+			;;
+		--)
+			shift; break
+			;;
+		*)
+			echo "cursix-run: unknown option '$1'" >&2
+			usage >&2; exit 1
+			;;
+	esac
+done
+
+if [[ $# -eq 0 ]]; then
+	echo "cursix-run: no command given" >&2
+	usage >&2; exit 1
+fi
+if [[ ! -r "$LIB" ]]; then
+	echo "cursix-run: missing $LIB" >&2; exit 1
+fi
+
+if [[ "$OFF" == false ]]; then
+	export LD_PRELOAD="${LIB}${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+
+if [[ "$PRINT" == true ]]; then
+	printf 'LD_PRELOAD=%s\n' "${LD_PRELOAD:-}"
+	env | grep '^CURSIX_' | sort || true
+	printf 'exec:'
+	printf ' %q' "$@"
+	printf '\n'
+	exit 0
+fi
+exec "$@"
